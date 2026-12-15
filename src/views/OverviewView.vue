@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { ARMORS, classVar } from '../data/meta.js'
-import { METRIC, changeOf, changedCell, display, extent, isAbility, isApprox, meta, prevDisplay, value, weaponById, weapons } from '../data/metrics.js'
+import { METRIC, changeOf, changedCell, display, extent, isAbility, isApprox, prevDisplay, value, weaponById, weapons } from '../data/metrics.js'
 import { store, toggleCompare, MAX_COMPARE } from '../store.js'
 import { ammoName, clsName, fullName, metricName, nameOf, t } from '../i18n/index.js'
 import ChangeBadge from '../components/ChangeBadge.vue'
@@ -53,7 +53,7 @@ const rows = computed(() => {
     if (m) {
       const va = value(a, m, store.armor)
       const vb = value(b, m, store.armor)
-      if (va == null) return 1
+      if (va == null) return vb == null ? a.id - b.id : 1
       if (vb == null) return -1
       return (va - vb) * mul || a.id - b.id
     }
@@ -73,8 +73,8 @@ const ranges = computed(() => {
 const barWidth = (w, m) => {
   const v = value(w, m, store.armor)
   if (v == null) return 0
-  const [lo, hi] = ranges.value[m.key] ?? extent(m, store.armor)
-  return hi === lo ? 100 : Math.max(4, ((v - lo) / (hi - lo)) * 100)
+  const [, hi] = ranges.value[m.key]
+  return hi > 0 ? (v / hi) * 100 : 0
 }
 
 const sortBy = key => {
@@ -92,9 +92,25 @@ watch(preset, () => {
   if (METRIC[key] && !PRESETS[preset.value].includes(key)) sortBy(PRESETS[preset.value][0])
 })
 
+watch(() => store.mobile, mobile => {
+  if (mobile && !METRIC[sort.value.key]) sortBy(PRESETS[preset.value][0])
+})
+
 const ariaSort = key => (sort.value.key === key ? (sort.value.dir === 'asc' ? 'ascending' : 'descending') : 'none')
 
 // Leaders of the current selection, shown as tiles above the table
+// Equal-width bins run from low to high regardless of the sort direction.
+const distribution = ranked => {
+  if (ranked.length < 2) return []
+  const lo = Math.min(ranked[0].v, ranked.at(-1).v)
+  const range = Math.abs(ranked[0].v - ranked.at(-1).v)
+  if (!range) return []
+  const bins = Array(18).fill(0)
+  for (const { v } of ranked) bins[Math.min(bins.length - 1, Math.floor((v - lo) / range * bins.length))]++
+  const peak = Math.max(...bins)
+  return bins.map(n => n / peak)
+}
+
 const LEADERS = ['ttk', 'dps', 'ttm', 'reloadEmpty']
 const leaders = computed(() =>
   LEADERS.map(key => {
@@ -110,7 +126,8 @@ const leaders = computed(() =>
       label: t(`ov.lead.${key}`),
       m,
       w: first?.w,
-      text: first ? display(first.w, m, store.armor, { unit: true }) : '—',
+      bins: distribution(ranked),
+      text: first ? display(first.w, m, store.armor) : '—',
       gap: first && second ? Math.abs(first.v - second.v) : null,
       second: second?.w
     }
@@ -123,6 +140,13 @@ const gapText = l => {
   if (Number((l.m.pct ? l.gap * 100 : l.gap).toFixed(l.m.dec)) === 0) return t('ov.lead.tie', { n: nameOf(l.second).base })
   const v = l.m.pct ? `${(l.gap * 100).toFixed(0)}%` : `${l.gap.toFixed(l.m.dec)}${l.m.unit}`
   return t('ov.lead.gap', { v })
+}
+
+const resetFilters = () => {
+  classes.value = []
+  query.value = ''
+  onlyChanged.value = false
+  showAbilities.value = false
 }
 
 const selected = computed(() => weaponById.get(store.selected) ?? null)
@@ -139,17 +163,17 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
 <template>
   <section class="view">
     <div class="toolbar">
-      <ClassFilter v-model="classes" />
+      <ClassFilter v-model="classes" :show-abilities="showAbilities" />
       <button class="chip chg-chip" :aria-pressed="onlyChanged" @click="onlyChanged = !onlyChanged">
-        <i class="dot"></i>{{ t('chg.filter', { s: meta.season }) }} <small>{{ changedCount }}</small>
+        <i class="dot"></i>{{ t('chg.filter') }} <small>{{ changedCount }}</small>
       </button>
       <button class="chip" :aria-pressed="showAbilities" @click="showAbilities = !showAbilities">
         {{ t('ov.abilities') }} <small>{{ abilityCount }}</small>
       </button>
-      <div class="grow"></div>
-      <Seg v-model="preset" :options="presetOptions" />
-      <input v-model="query" class="field search" type="search" :placeholder="t('ov.search')">
-      <span class="muted num count">{{ t('ov.count', { n: rows.length }) }}</span>
+      <label class="search">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+        <input v-model="query" class="field" type="search" :aria-label="t('ov.search')" :placeholder="t('ov.search')">
+      </label>
     </div>
 
     <div class="leaders">
@@ -157,64 +181,87 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
         v-for="l in leaders"
         :key="l.key"
         class="card lead"
+        :data-metric="l.key"
+        :aria-pressed="!!l.w && store.selected === l.w.id"
         :class="{ on: l.w && store.selected === l.w.id }"
         :style="l.w ? { '--dot': color(l.w) } : null"
         :disabled="!l.w"
         @click="l.w && select(l.w)"
       >
         <span class="lead-label">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <template v-if="l.key === 'ttk'"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m0 8 3-4m3-3 2-2"/></template>
+            <path v-else-if="l.key === 'dps'" d="m14 2-10 12h7l-1 8 10-12h-7z"/>
+            <path v-else-if="l.key === 'ttm'" d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM8 12l3 3 5-6"/>
+            <path v-else d="M3 11a9 9 0 1 1 2 7m-2-7V5m0 6h6m3-4v6l4 2"/>
+          </svg>
           {{ l.label }}
           <i v-if="l.m.armor" class="dot armor-dot" :style="{ '--dot': armorColor }"></i>
         </span>
-        <strong class="num">{{ l.text }}</strong>
+        <strong class="num"><span :key="l.text">{{ l.text }}</span><small v-if="l.w">{{ l.m.unit }}</small></strong>
+        <span v-if="l.bins.length" class="distribution" :title="t('ov.distribution')" aria-hidden="true">
+          <i v-for="(n, i) in l.bins" :key="i" :class="{ best: i === (l.m.dir === 'low' ? 0 : l.bins.length - 1) }"
+             :style="{ transform: 'scaleY(' + n + ')' }"></i>
+        </span>
         <span v-if="l.w" class="lead-name"><i class="dot"></i><b>{{ nameOf(l.w).base }}</b><em v-if="nameOf(l.w).state">{{ nameOf(l.w).state }}</em></span>
         <span class="lead-gap muted">{{ gapText(l) }}</span>
       </button>
     </div>
 
-    <div class="body" :class="{ withDrawer: selected }">
-      <div v-if="store.mobile" class="card mlist-card">
-        <div class="msort">
-          <span class="label">{{ t('ov.sortBy') }}</span>
-          <select :value="sort.key" class="field" @change="sortBy($event.target.value)">
-            <option v-for="m in columns" :key="m.key" :value="m.key">{{ metricName(m) }}</option>
-          </select>
+    <div class="body" :class="{ withDrawer: selected && !store.sheet }">
+      <div class="card results">
+        <div class="table-tools">
+          <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M3 15h18"/></svg>{{ t('ov.table') }}</h2>
+          <span class="muted count" aria-live="polite">{{ t('ov.count', { n: rows.length }) }}</span>
+          <Seg v-model="preset" :options="presetOptions" />
         </div>
-        <ul class="mlist">
-          <li
-            v-for="(w, i) in rows"
-            :key="w.id"
-            :class="{ active: store.selected === w.id }"
-            :style="{ '--dot': color(w) }"
-            @click="select(w)"
-          >
-            <span class="m-idx muted num">{{ i + 1 }}</span>
-            <i class="dot"></i>
-            <span class="m-name">
-              <b>{{ nameOf(w).base }} <ChangeBadge :type="changeOf(w)" class="m-badge" /></b>
-              <small>{{ [nameOf(w).state, clsName(w.cls)].filter(Boolean).join(' · ') }}</small>
-            </span>
-            <span class="m-val num">
-              <span class="bar" :style="{ '--w': `${barWidth(w, sortMetric)}%` }"></span>
-              <b>{{ display(w, sortMetric, store.armor, { unit: true }) }}</b>
-            </span>
-          </li>
-        </ul>
-        <div v-if="!rows.length" class="empty">{{ t('ov.empty') }}</div>
-      </div>
+        <div v-if="store.mobile" class="mlist-card">
+          <div class="msort">
+            <span class="label">{{ t('ov.sortBy') }}</span>
+            <select :aria-label="t('ov.sortBy')" :value="sortMetric.key" class="field" @change="sortBy($event.target.value)">
+              <option v-for="m in columns" :key="m.key" :value="m.key">{{ metricName(m) }}</option>
+            </select>
+            <button class="icon-btn" :aria-label="t('ov.reverse')" @click="sortBy(sortMetric.key)">
+              <svg class="icon" viewBox="0 0 24 24" :style="{ transform: sort.dir === 'asc' ? 'none' : 'rotate(180deg)' }"><path d="M12 20V4m-6 6 6-6 6 6"/></svg>
+            </button>
+          </div>
+          <ul class="mlist">
+            <li
+              v-for="(w, i) in rows"
+              :key="w.id"
+              :class="{ active: store.selected === w.id }"
+              :style="{ '--dot': color(w) }"
+              role="button"
+              tabindex="0"
+              @keydown.enter="select(w)"
+              @keydown.space.prevent="select(w)"
+              @click="select(w)"
+            >
+              <span class="m-idx muted num">{{ i + 1 }}</span>
+              <i class="dot"></i>
+              <span class="m-name">
+                <b>{{ nameOf(w).base }} <ChangeBadge :type="changeOf(w)" class="m-badge" /></b>
+                <small>{{ [nameOf(w).state, clsName(w.cls)].filter(Boolean).join(' · ') }}</small>
+              </span>
+              <span class="m-val num">
+                <span class="bar" :style="{ '--w': `${barWidth(w, sortMetric)}%` }"></span>
+                <b>{{ display(w, sortMetric, store.armor, { unit: true }) }}</b>
+              </span>
+            </li>
+          </ul>
+        </div>
 
-      <div v-else class="card table-card">
-        <div class="scroll">
+        <div v-else class="scroll">
           <table>
             <thead>
               <tr>
                 <th class="c-pick"></th>
                 <th class="c-idx">#</th>
                 <th class="c-name" :aria-sort="ariaSort('name')" @click="sortBy('name')">
-                  {{ t('col.weapon') }}<i class="arrow"></i>
+                  <button class="sort">{{ t('col.weapon') }}<i class="arrow"></i></button>
                 </th>
                 <th class="c-cls" :aria-sort="ariaSort('cls')" @click="sortBy('cls')">
-                  {{ t('col.class') }}<i class="arrow"></i>
+                  <button class="sort">{{ t('col.class') }}<i class="arrow"></i></button>
                 </th>
                 <th class="c-ammo">{{ t('col.ammo') }}</th>
                 <th
@@ -225,7 +272,7 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
                   :aria-sort="ariaSort(m.key)"
                   @click="sortBy(m.key)"
                 >
-                  <i v-if="m.armor" class="dot armor-dot" :style="{ '--dot': armorColor }"></i>{{ metricName(m) }}<i class="arrow"></i>
+                  <button class="sort"><i v-if="m.armor" class="dot armor-dot" :style="{ '--dot': armorColor }"></i>{{ metricName(m) }}<i class="arrow"></i></button>
                 </th>
               </tr>
             </thead>
@@ -243,7 +290,7 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
                     :class="{ on: inCompare(w) }"
                     :disabled="!inCompare(w) && compareFull"
                     :aria-pressed="inCompare(w)"
-                    :aria-label="t('dr.add')"
+                    :aria-label="t(inCompare(w) ? 'dr.remove' : 'dr.add') + ' · ' + fullName(w)"
                     @click.stop="toggleCompare(w.id)"
                   >
                     <svg viewBox="0 0 24 24"><path v-if="inCompare(w)" d="m5 12.5 4.5 4.5L19 7.5" /><path v-else d="M12 6v12M6 12h12" /></svg>
@@ -252,7 +299,7 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
                 <td class="c-idx muted">{{ i + 1 }}</td>
                 <td class="c-name">
                   <i class="dot"></i>
-                  <b>{{ nameOf(w).base }}</b>
+                  <button class="open-detail" :title="fullName(w)">{{ nameOf(w).base }}</button>
                   <span v-if="nameOf(w).state" class="muted state">{{ nameOf(w).state }}</span>
                   <ChangeBadge :type="changeOf(w)" />
                 </td>
@@ -263,17 +310,22 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
                   <span
                     class="val"
                     :class="{ nil: value(w, m, store.armor) == null, chg: changedCell(w, m, store.armor) }"
-                    :title="changedCell(w, m, store.armor) ? t('chg.prev', { s: meta.season - 1, v: prevDisplay(w, m, store.armor) }) : null"
+                    :title="changedCell(w, m, store.armor) ? t('chg.prev', { v: prevDisplay(w, m, store.armor) }) : null"
                   >{{ display(w, m, store.armor) }}</span>
                 </td>
               </tr>
             </tbody>
           </table>
-          <div v-if="!rows.length" class="empty">{{ t('ov.empty') }}</div>
+        </div>
+        <div v-if="!rows.length" class="no-results">
+          {{ t('ov.empty') }}
+          <button class="btn" @click="resetFilters">{{ t('ov.reset') }}</button>
         </div>
       </div>
 
-      <WeaponDrawer v-if="selected" :weapon="selected" :sheet="store.mobile" @close="store.selected = null" />
+      <Transition name="detail">
+        <WeaponDrawer v-if="selected" :weapon="selected" :sheet="store.sheet" @close="store.selected = null" />
+      </Transition>
     </div>
   </section>
 </template>
@@ -293,56 +345,119 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
   cursor: help;
 }
 
+.toolbar { gap: 8px; }
+
 .search {
-  width: 190px;
+  position: relative;
+  margin-left: auto;
+  width: clamp(180px, 18vw, 320px);
+}
+
+.search svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-3);
+}
+
+.search input {
+  width: 100%;
+  padding-left: 34px;
+  font-size: 13px;
 }
 
 .leaders {
   display: grid;
   flex-shrink: 0;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--space);
 }
 
 .lead {
+  --tone: var(--accent);
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'label label'
-    'value value'
-    'name gap';
-  align-items: baseline;
-  gap: 2px 10px;
-  padding: 11px 14px 12px;
+  grid-template-areas: 'label label' 'value value' 'name gap';
+  align-items: center;
+  gap: 4px 8px;
+  padding: 14px 17px;
   color: var(--text);
   text-align: left;
-  transition: border-color 140ms ease, transform 140ms ease;
+  transition: box-shadow 180ms ease, transform 180ms var(--ease);
 }
 
-.lead:hover:not(:disabled) {
-  border-color: var(--line-2);
+.lead[data-metric='dps'] { --tone: var(--c-ar); }
+.lead[data-metric='ttm'] { --tone: var(--c-marksman); }
+.lead[data-metric='reloadEmpty'] { --tone: var(--c-lmg); }
+
+@media (hover: hover) {
+  .lead:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow), 0 5px 14px -7px color-mix(in srgb, var(--tone) 32%, transparent);
+  }
 }
 
 .lead.on {
-  border-color: var(--dot);
+  box-shadow: var(--shadow), inset 0 0 0 1.5px var(--tone);
 }
+
+.lead:disabled { cursor: default; }
 
 .lead-label {
   grid-area: label;
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--text-3);
-  font-size: 12px;
+  gap: 7px;
+  color: var(--text-2);
+  font-weight: 550;
+  font-size: 13px;
 }
+
+.lead-label svg { color: var(--tone); }
 
 .lead strong {
   grid-area: value;
-  font-size: 24px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+  font-size: clamp(27px, 2vw, 34px);
+  font-weight: 680;
+  letter-spacing: -.035em;
+  line-height: 1.25;
 }
+
+.lead strong span {
+  display: inline-block;
+  animation: reveal 180ms var(--ease);
+}
+
+.lead strong small {
+  margin-left: 3px;
+  font-size: .62em;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.distribution {
+  position: absolute;
+  display: flex;
+  gap: 2px;
+  right: 17px;
+  width: 32%;
+  height: 34%;
+  top: 32%;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone) 18%, transparent);
+}
+
+.distribution i {
+  flex: 1;
+  background: var(--tone);
+  border-radius: 2px 2px 0 0;
+  transform-origin: bottom;
+  opacity: .32;
+  transition: transform 260ms var(--ease);
+}
+
+.distribution i.best { opacity: 1; }
 
 .lead-name {
   grid-area: name;
@@ -355,6 +470,10 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
 }
 
 .lead-name b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 100%;
   font-weight: 600;
 }
 
@@ -372,16 +491,54 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
   white-space: nowrap;
 }
 
-.count {
-  min-width: 56px;
-  text-align: right;
+.table-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
 }
 
+.table-tools h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.table-tools svg { color: var(--accent); }
+.table-tools .seg { margin-left: auto; }
+.count { font-size: 12px; }
+
+.no-results {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 24px;
+  flex: 1;
+  color: var(--text-3);
+}
+
+.scroll:has(tbody:empty) { flex: none; }
+
+.sort, .open-detail {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: inherit;
+}
+
+.open-detail { font-weight: 600; }
+
 .body {
+  position: relative;
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space);
   min-height: 0;
 }
 
@@ -389,7 +546,7 @@ const armorColor = computed(() => `var(${ARMORS.find(a => a.key === store.armor)
   grid-template-columns: minmax(0, 1fr) 340px;
 }
 
-.table-card {
+.results {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -410,26 +567,28 @@ thead th {
   position: sticky;
   top: 0;
   z-index: 2;
-  height: 34px;
+  height: 38px;
   padding: 0 10px;
   border-bottom: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--text-3);
-  font-size: 11.5px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 12px;
   font-weight: 600;
   text-align: left;
   white-space: nowrap;
-  cursor: pointer;
   user-select: none;
 }
 
-thead th:hover {
+thead th[aria-sort] { cursor: pointer; }
+
+thead th[aria-sort]:hover {
   color: var(--text);
 }
 
 thead th[aria-sort='ascending'],
 thead th[aria-sort='descending'] {
-  color: var(--text);
+  background: var(--tint);
+  color: var(--accent);
 }
 
 .armor-dot {
@@ -455,7 +614,8 @@ th[aria-sort='descending'] .arrow::before {
 }
 
 tbody td {
-  height: 31px;
+  height: clamp(34px, 4.25vh, 42px);
+  transition: background-color 110ms ease;
   padding: 0 10px;
   border-bottom: 1px solid var(--grid);
   white-space: nowrap;
@@ -489,7 +649,7 @@ tbody tr.active td:nth-child(2) {
 }
 
 .c-name {
-  width: 30%;
+  width: 25%;
   max-width: 0;
   min-width: 190px;
   overflow: hidden;
@@ -511,10 +671,6 @@ td.c-name {
 td.c-name .dot {
   margin-right: 8px;
   vertical-align: 0;
-}
-
-td.c-name b {
-  font-weight: 600;
 }
 
 td.c-name .state {
@@ -540,11 +696,12 @@ td.c-name .chg-badge {
   border-radius: 6px;
   background: transparent;
   color: var(--text-3);
-  opacity: 0;
-  transition: opacity 100ms ease;
+  opacity: .55;
+  transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
 }
 
 tr:hover .pick,
+.pick:focus-visible,
 .pick.on,
 tr.active .pick {
   opacity: 1;
@@ -595,11 +752,10 @@ td.c-num {
   bottom: 6px;
   left: 6px;
   border-radius: 4px;
-  background: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--dot) 24%, transparent) var(--w),
-    transparent var(--w)
-  );
+  background: color-mix(in srgb, var(--dot) 18%, transparent);
+  transform: scaleX(var(--w));
+  transform-origin: left;
+  transition: transform 200ms var(--ease);
   pointer-events: none;
 }
 
@@ -615,38 +771,36 @@ td.sorted .val {
   color: var(--text-3);
 }
 
-@media (max-height: 700px) {
-  .lead-gap,
-  .lead-name em {
-    display: none;
-  }
+@media (max-height: 780px) {
+  .lead { padding: 10px 14px; gap: 2px 6px; }
+  .lead strong { font-size: 25px; }
+  .table-tools { padding: 7px 14px; }
+}
 
-  .lead {
-    padding: 8px 12px;
-  }
+@media (min-width: 761px) and (max-width: 1199px) {
+  .toolbar .class-filter { flex-basis: 100%; }
+  .search { width: 230px; }
+}
 
-  .lead strong {
-    font-size: 20px;
-  }
+@media (min-width: 1200px) and (max-width: 1380px) {
+  .toolbar :deep(.chip) { padding-inline: 8px; }
+  .search { flex: 1 1 175px; max-width: 220px; }
+}
+
+@media (max-width: 1500px) {
+  :lang(en) .lead-gap { display: none; }
+}
+
+@media (max-width: 1200px) {
+  .lead-gap { display: none; }
 }
 
 @media (max-width: 900px), (max-height: 560px) {
-  .leaders {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .lead-gap {
-    display: none;
-  }
-
-  .body.withDrawer {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .table-card {
-    max-height: 70vh;
-  }
+  .leaders { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .body.withDrawer { grid-template-columns: minmax(0, 1fr); }
+  .results { max-height: 70vh; }
 }
+
 .mlist-card {
   display: flex;
   flex-direction: column;
@@ -656,11 +810,13 @@ td.sorted .val {
 .msort {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
 }
+
+.msort select { margin-left: auto; }
+.msort svg { transition: transform 180ms var(--ease); }
 
 .mlist {
   margin: 0;
@@ -726,56 +882,42 @@ td.sorted .val {
 }
 
 @media (max-width: 760px) {
-  .toolbar {
-    flex-wrap: wrap;
-  }
+  .results { max-height: none; }
+  .table-tools { padding: 9px; }
+  .table-tools h2, .table-tools .count { display: none; }
+  .table-tools .seg { width: 100%; }
+  .table-tools :deep(.seg button) { padding: 0 3px; font-size: 12px; }
+  .toolbar { gap: 6px; }
+  .toolbar > .chip { padding: 0 8px; font-size: 12px; }
+  .search { flex: 1 1 122px; min-width: 0; }
+  .lead-label { font-size: 12px; gap: 4px; }
+  .lead-label svg { width: 15px; }
+  .lead-name { font-size: 12px; }
+  .lead-name em { font-size: 11px; }
+  .distribution { width: 32%; height: 24%; gap: 1px; right: 10px; top: 38%; }
+  .lead strong { font-size: 22px; }
+  .lead { padding: 10px 11px; gap: 3px 0; }
+  .body { display: block; }
+  .msort { padding: 2px 10px 9px; }
+  .msort .field { height: 30px; font-size: 13px; }
+}
 
-  .toolbar .grow,
-  .count {
-    display: none;
-  }
-
-  .search {
-    flex: 1;
-    min-width: 0;
-    width: auto;
-  }
-
-  .leaders {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .lead {
-    padding: 9px 11px;
-  }
-
-  .lead strong {
-    font-size: 19px;
-  }
-
-  .lead-gap {
-    display: none;
-  }
-
-  .body,
-  .body.withDrawer {
-    display: block;
-  }
+@media (max-width: 380px) {
+  .distribution { display: none; }
+  .lead-label { font-size: 11px; }
+  .lead-name em { display: none; }
+  .search { flex-basis: 100%; }
 }
 
 /* laptops: make room for the drawer by dropping the least useful columns */
 @media (max-width: 1500px) {
-  .count {
-    display: none;
-  }
-
   .withDrawer .c-ammo {
     display: none;
   }
 }
 
 @media (max-width: 1280px) {
+  .withDrawer :is(th, td) { padding-inline: 7px; }
   .withDrawer .c-cls {
     display: none;
   }

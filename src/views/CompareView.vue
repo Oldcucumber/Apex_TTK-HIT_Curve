@@ -66,18 +66,21 @@ const profiles = computed(() =>
 const build = tk => {
   const slots = SLOT_VARS.map(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim())
   return {
-    animationDuration: 250,
+    animationDuration: 280,
     tooltip: { ...tooltip(tk), trigger: 'item' },
     radar: {
-      indicator: AXES.map(a => ({ name: t(`cp.ax.${a.id}`), max: 100 })),
-      radius: store.mobile ? '60%' : '66%',
+      indicator: AXES.map(a => {
+        const name = t(`cp.ax.${a.id}`)
+        return { name: store.lang === 'en' ? name.replace(' ', '\n') : name, max: 100 }
+      }),
+      radius: store.lang === 'en' ? '52%' : '61%',
+      axisNameGap: 8,
       center: ['50%', '52%'],
-      splitNumber: 4,
-      alignTicks: false,
+      splitNumber: 5,
       axisName: { color: tk.soft, fontSize: store.mobile ? 11 : 12, fontFamily: FONT },
       axisLine: { lineStyle: { color: tk.line } },
       splitLine: { lineStyle: { color: tk.line } },
-      splitArea: { show: false }
+      splitArea: { areaStyle: { color: [tk.panel, tk.bg] } }
     },
     series: [{
       type: 'radar',
@@ -109,7 +112,7 @@ const pickTop = key => {
 </script>
 
 <template>
-  <section class="view compare">
+  <section class="view compare" :class="{ vacant: !chosen.length }">
     <aside class="card picker">
       <header>
         <b>{{ t('cp.title') }}</b>
@@ -127,7 +130,7 @@ const pickTop = key => {
         <li v-if="!chosen.length" class="muted ph">{{ t('cp.pick', { n: MAX_COMPARE }) }}</li>
       </ul>
 
-      <input v-model="query" class="field" type="search" :placeholder="t('cp.search')">
+      <input v-model="query" :aria-label="t('cp.search')" class="field" type="search" :placeholder="t('cp.search')">
 
       <ul class="list">
         <li
@@ -136,17 +139,24 @@ const pickTop = key => {
           :class="{ on: store.compare.includes(w.id), off: full && !store.compare.includes(w.id) }"
           :style="{ '--dot': classVar(w.cls) }"
           :title="full && !store.compare.includes(w.id) ? t('cp.full', { n: MAX_COMPARE }) : ''"
+          role="button"
+          :tabindex="full && !store.compare.includes(w.id) ? -1 : 0"
+          :aria-pressed="store.compare.includes(w.id)"
+          :aria-disabled="full && !store.compare.includes(w.id)"
+          @keydown.space.prevent="toggleCompare(w.id)"
+          @keydown.enter="toggleCompare(w.id)"
           @click="toggleCompare(w.id)"
         >
           <i class="dot"></i>
           <span class="nm"><b>{{ nameOf(w).base }}</b><small v-if="nameOf(w).state">{{ nameOf(w).state }}</small></span>
           <span class="num muted">{{ display(w, METRIC.ttk, store.armor) }}s</span>
         </li>
+        <li v-if="!list.length" class="muted">{{ t('ov.empty') }}</li>
       </ul>
     </aside>
 
     <div class="card radar">
-      <h3 class="label">{{ t('cp.radar') }}</h3>
+      <h3 v-if="chosen.length" class="label">{{ t('cp.radar') }}</h3>
       <div class="radar-host"><div ref="host" class="chart-host"></div></div>
       <ul v-if="chosen.length" class="profiles">
         <li v-for="pf in profiles" :key="pf.w.id" :style="{ '--slot': slotColor(pf.i) }">
@@ -158,6 +168,16 @@ const pickTop = key => {
       </ul>
       <div v-if="!chosen.length" class="empty cover">
         <div>
+          <svg class="preview" viewBox="0 0 180 150" fill="none" aria-hidden="true">
+            <g stroke="var(--line-2)" stroke-linejoin="round">
+              <path d="M90 9 148 42v66l-58 33-58-33V42zM90 31l39 22v44l-39 22-39-22V53zM90 53l19 11v22L90 97 71 86V64z"/>
+              <path d="M90 9v132M32 42l116 66m0-66L32 108"/>
+            </g>
+            <g stroke-width="2" fill-opacity=".12" stroke-linejoin="round">
+              <path stroke="var(--k2)" fill="var(--k2)" d="M90 40l53 5-34 41-19 36-43-22 19-39z"/>
+              <path stroke="var(--accent)" fill="var(--accent)" d="M90 16l23 46 20 38-43-5-29-3-18-44z"/>
+            </g>
+          </svg>
           <p>{{ t('cp.empty') }}</p>
           <div class="quick">
             <button v-for="k in PRESETS" :key="k" class="btn" @click="pickTop(k)">{{ t('cp.top3', { m: metricName(METRIC[k]) }) }}</button>
@@ -166,9 +186,9 @@ const pickTop = key => {
       </div>
     </div>
 
-    <div class="card detail">
+    <div v-if="chosen.length" class="card detail">
       <h3 class="label">{{ t('cp.table') }}</h3>
-      <div v-if="chosen.length" class="scroll">
+      <div class="scroll">
         <table>
           <thead>
             <tr>
@@ -190,7 +210,6 @@ const pickTop = key => {
           </tbody>
         </table>
       </div>
-      <div v-else class="empty">{{ t('cp.empty') }}</div>
     </div>
   </section>
 </template>
@@ -200,8 +219,30 @@ const pickTop = key => {
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr) minmax(0, 1.15fr);
   grid-template-rows: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space);
 }
+
+.vacant .radar { grid-column: 2 / -1; }
+.vacant .radar-host { visibility: hidden; }
+
+.preview { width: 164px; }
+
+.cover p {
+  margin: 14px 0 20px;
+  color: var(--text-2);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.quick .btn {
+  height: 36px;
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.quick .btn:hover { background: var(--accent); color: var(--on-primary); }
 
 .picker {
   display: flex;
@@ -230,7 +271,8 @@ const pickTop = key => {
   align-items: center;
   gap: 8px;
   padding: 5px 4px 5px 10px;
-  border: 1px solid var(--slot);
+  border: 1px solid color-mix(in srgb, var(--slot) 35%, transparent);
+  animation: reveal 180ms var(--ease);
   border-radius: 9px;
   background: color-mix(in srgb, var(--slot) 8%, transparent);
 }
@@ -300,6 +342,7 @@ small {
   padding: 5px 8px;
   border-radius: 8px;
   cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
 }
 
 .list li:hover {
@@ -307,7 +350,8 @@ small {
 }
 
 .list li.on {
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  background: var(--tint);
+  color: var(--accent);
 }
 
 .list li.off {
@@ -330,7 +374,10 @@ small {
 
 .radar h3,
 .detail h3 {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  letter-spacing: .015em;
 }
 
 .radar-host {
@@ -357,12 +404,16 @@ small {
 }
 
 .profiles b {
-  min-width: 84px;
+  flex-shrink: 0;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
 }
 
 .profiles .up {
   color: var(--text-2);
+  white-space: normal;
 }
 
 .profiles .up::before {
@@ -373,6 +424,7 @@ small {
 
 .profiles .down {
   margin-left: auto;
+  white-space: normal;
   color: var(--text-3);
 }
 
@@ -384,14 +436,13 @@ small {
 
 .cover {
   position: absolute;
-  inset: 40px 14px 14px;
+  inset: 14px;
+  padding: 0;
+  overflow: auto;
   height: auto;
   background: var(--panel);
 }
 
-.cover p {
-  margin: 0 0 12px;
-}
 
 .quick {
   display: flex;
@@ -430,11 +481,21 @@ th small {
 }
 
 td {
-  padding: 3px 8px;
+  padding: 5px 8px;
   border-top: 1px solid var(--grid);
   text-align: right;
   white-space: nowrap;
 }
+
+th:first-child, td.k {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  box-shadow: 1px 0 var(--line);
+}
+
+th:first-child { z-index: 2; }
 
 td.k {
   color: var(--text-2);
@@ -443,12 +504,13 @@ td.k {
 
 td.best {
   font-weight: 700;
-  color: var(--text);
-  background: color-mix(in srgb, var(--c-sniper) 13%, transparent);
+  color: var(--accent);
+  background: var(--tint);
 }
 
 tr.grp td {
-  padding-top: 10px;
+  padding-block: 7px;
+  background: var(--panel-2);
   border-top: 0;
   color: var(--text-3);
   font-size: 11px;
@@ -458,15 +520,29 @@ tr.grp td {
   text-transform: uppercase;
 }
 
-@media (max-width: 1100px) {
+@media (min-width: 901px) and (max-width: 1100px) and (min-height: 561px) {
   .compare {
     grid-template-columns: 240px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr);
   }
 
-  .detail {
-    grid-column: 1 / -1;
+  .picker, .vacant .radar { grid-row: 1 / -1; }
+  .compare:not(.vacant) .radar {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
   }
+  .radar h3 { grid-column: 1 / -1; }
+  .profiles {
+    align-self: center;
+    max-height: 100%;
+    padding: 0 0 0 10px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    overflow: auto;
+  }
+  .profiles li { flex-wrap: wrap; gap: 3px 6px; }
+  .profiles .up { order: 1; width: 100%; }
+  .profiles .down { font-size: 11px; }
 }
 
 @media (max-width: 900px), (max-height: 560px) {
@@ -475,7 +551,9 @@ tr.grp td {
     grid-template-rows: none;
   }
 
+  .vacant .radar { grid-column: auto; }
   .picker .list {
+    flex: 0 1 auto;
     max-height: 260px;
   }
 
@@ -501,6 +579,8 @@ tr.grp td {
     white-space: normal;
   }
 
+  .profiles b { max-width: none; }
+  .preview { width: 110px; }
   .profiles .up {
     grid-column: 2 / -1;
   }
@@ -511,6 +591,14 @@ tr.grp td {
     margin-left: 0;
   }
 
+  td.k {
+    white-space: normal;
+    min-width: 82px;
+    max-width: 95px;
+    font-size: 12px;
+  }
+
+  th, td { padding-inline: 6px; }
   th small {
     max-width: 80px;
   }

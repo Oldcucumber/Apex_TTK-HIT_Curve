@@ -8,7 +8,11 @@ defineEmits(['update:modelValue'])
 </script>
 
 <template>
-  <div class="seg" role="group">
+  <div
+    class="seg"
+    role="group"
+    :style="{ '--items': options.length, '--index': options.findIndex(o => o.value === modelValue) }"
+  >
     <button
       v-for="o in options"
       :key="o.value"

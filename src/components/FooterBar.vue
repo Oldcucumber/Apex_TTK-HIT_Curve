@@ -51,7 +51,7 @@ const updated = meta.updated.replaceAll('-', '/')
   align-items: center;
   gap: 18px;
   min-height: 28px;
-  padding: 0 24px 4px;
+  padding: 0 var(--gutter) 4px;
   color: var(--text-3);
   font-size: 11.5px;
   white-space: nowrap;
@@ -119,7 +119,7 @@ const updated = meta.updated.replaceAll('-', '/')
   .footer {
     flex-wrap: wrap;
     gap: 4px 14px;
-    padding: 6px 12px 10px;
+    padding: 6px var(--gutter) 10px;
     white-space: normal;
   }
 

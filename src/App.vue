@@ -58,11 +58,12 @@ const views = {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
+  height: 100dvh;
 }
 
 .main {
   min-height: 0;
-  padding: 4px 24px 6px;
+  padding: var(--space) var(--gutter) 8px;
 }
 
 @media (max-width: 900px), (max-height: 560px) {
@@ -72,7 +73,7 @@ const views = {
   }
 
   .main {
-    padding: 8px 12px;
+    padding: var(--space) var(--gutter);
   }
 }
 
@@ -82,7 +83,7 @@ const views = {
   }
 
   .main {
-    padding: 4px 12px 12px;
+    padding-top: 8px;
   }
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { ARMORS, classVar } from '../data/meta.js'
 import { METRIC, cell, changeOf, changes, display, formatValue, meta, metricOfPath, value } from '../data/metrics.js'
 import ChangeBadge from './ChangeBadge.vue'
@@ -74,128 +74,201 @@ const fieldLabel = path => {
   return hit.armor ? `${name} · ${armorName(hit.armor)}` : name
 }
 const changeRows = computed(() => changes(w.value)
-  .map(c => ({ path: c.path, label: fieldLabel(c.path), from: fmtField(c.path, c.from), to: fmtField(c.path, c.to) }))
+  .map(c => ({
+    path: c.path,
+    label: fieldLabel(c.path),
+    from: fmtField(c.path, c.from),
+    to: c.path === 'ttm' ? display(w.value, METRIC.ttm, store.armor, { unit: true }) : fmtField(c.path, c.to)
+  }))
   .filter(c => c.from !== c.to)) // e.g. 2.934 -> 2.93 reads the same at display precision
 const change = computed(() => changeOf(w.value))
 
-const onKey = e => { if (e.key === 'Escape') emit('close') }
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+const panel = ref(null)
+const scroll = ref(null)
+let previousFocus
+const onKey = e => {
+  if (e.key === 'Escape') emit('close')
+  if (!props.sheet || e.key !== 'Tab') return
+  const actions = panel.value.querySelectorAll('button:not(:disabled), summary')
+  const first = actions[0]
+  const last = actions[actions.length - 1]
+  if (document.activeElement === (e.shiftKey ? first : last)) {
+    e.preventDefault()
+    const next = e.shiftKey ? last : first
+    next.focus()
+  }
+}
+const deactivate = () => {
+  window.removeEventListener('keydown', onKey)
+  previousFocus?.focus({ preventScroll: true })
+  previousFocus = null
+}
+const activate = () => {
+  window.addEventListener('keydown', onKey)
+  if (props.sheet && !previousFocus) {
+    previousFocus = document.activeElement
+    panel.value.querySelector('button').focus({ preventScroll: true })
+  }
+}
+onMounted(activate)
+onActivated(activate)
+onDeactivated(deactivate)
+onBeforeUnmount(deactivate)
+watch(() => props.weapon.id, () => { scroll.value.scrollTop = 0 })
 </script>
 
 <template>
-  <div v-if="sheet" class="scrim" @click="$emit('close')"></div>
-  <aside class="card drawer" :class="{ sheet }" :style="{ '--dot': color }" role="dialog" :aria-label="name.base">
-    <header>
-      <div class="titles">
-        <div class="meta">
-          <i class="dot"></i>
-          <span>{{ clsName(w.cls) }}</span>
-          <span class="tag">{{ ammoName(w.ammo) }}</span>
+  <div class="drawer-frame" :class="{ overlay: sheet }" @click.self="$emit('close')">
+    <aside ref="panel" class="card drawer" :aria-modal="sheet || undefined" :class="{ sheet }" :style="{ '--dot': color }" role="dialog" :aria-label="name.base">
+      <header>
+        <div class="titles">
+          <div class="meta">
+            <i class="dot"></i>
+            <span>{{ clsName(w.cls) }}</span>
+            <span class="tag">{{ ammoName(w.ammo) }}</span>
+          </div>
+          <h2>{{ name.base }}</h2>
+          <p v-if="name.state" class="muted">{{ name.state }}</p>
         </div>
-        <h2>{{ name.base }}</h2>
-        <p v-if="name.state" class="muted">{{ name.state }}</p>
-      </div>
-      <button class="icon-btn" :aria-label="t('dr.close')" @click="$emit('close')">
-        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
-      </button>
-    </header>
+        <button class="icon-btn" :aria-label="t('dr.close')" @click="$emit('close')">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
 
-    <div class="scroll">
-      <section v-if="change" class="chg" :class="change">
-        <h3 class="label">
-          {{ t('dr.change') }} <ChangeBadge :type="change" />
-        </h3>
-        <ul v-if="changeRows.length" class="chg-list">
-          <li v-for="c in changeRows" :key="c.path">
-            <span>{{ c.label }}</span>
-            <s class="num muted">{{ c.from }}</s>
-            <i aria-hidden="true">→</i>
-            <b class="num">{{ c.to }}</b>
+      <div ref="scroll" class="scroll">
+        <section v-if="change" class="chg" :class="change">
+          <h3 class="label">
+            {{ t('dr.change') }} <ChangeBadge :type="change" />
+          </h3>
+          <ul v-if="changeRows.length" class="chg-list">
+            <li v-for="c in changeRows" :key="c.path">
+              <span>{{ c.label }}</span>
+              <s class="num muted">{{ c.from }}</s>
+              <i aria-hidden="true">→</i>
+              <b class="num">{{ c.to }}</b>
+            </li>
+          </ul>
+          <p v-if="w.note" class="note">{{ tr(w.note) }}</p>
+        </section>
+
+        <div class="big">
+          <div v-for="b in big" :key="b.label">
+            <span class="label">{{ b.label }}</span>
+            <strong class="num" :class="{ range: b.v.length > 6 }">{{ b.v }}<small v-if="b.unit && b.v !== '—'">{{ b.unit }}</small></strong>
+          </div>
+        </div>
+
+        <h3 class="label">{{ t('dr.armor') }}</h3>
+        <ul class="armor">
+          <li v-for="a in armorRows" :key="a.key" :class="{ cur: a.key === store.armor }">
+            <i class="dot" :style="{ '--dot': `var(${a.color})` }"></i>
+            <span class="a-name">{{ armorName(a.key) }}</span>
+            <span class="track"><span :style="{ width: `${a.pct}%`, background: `var(${a.color})` }"></span></span>
+            <span class="num a-val">{{ a.ttk }}<small>s</small></span>
+            <span class="num muted a-shots">{{ a.shots }} {{ t('dr.shots') }}</span>
           </li>
         </ul>
-        <p v-if="w.note" class="note">{{ tr(w.note) }}</p>
-      </section>
 
-      <div class="big">
-        <div v-for="b in big" :key="b.label">
-          <span class="label">{{ b.label }}</span>
-          <strong class="num">{{ b.v }}<small v-if="b.unit && b.v !== '—'">{{ b.unit }}</small></strong>
+        <h3 class="label">{{ t('dr.damage') }}</h3>
+        <div class="zones">
+          <div v-for="z in zones" :key="z.label">
+            <span class="muted">{{ z.label }}</span>
+            <b class="num">{{ z.dmg }}</b>
+            <small class="muted">{{ z.mul }}</small>
+          </div>
         </div>
-      </div>
 
-      <h3 class="label">{{ t('dr.armor') }}</h3>
-      <ul class="armor">
-        <li v-for="a in armorRows" :key="a.key" :class="{ cur: a.key === store.armor }">
-          <i class="dot" :style="{ '--dot': `var(${a.color})` }"></i>
-          <span class="a-name">{{ armorName(a.key) }}</span>
-          <span class="track"><span :style="{ width: `${a.pct}%`, background: `var(${a.color})` }"></span></span>
-          <span class="num a-val">{{ a.ttk }}<small>s</small></span>
-          <span class="num muted a-shots">{{ a.shots }} {{ t('dr.shots') }}</span>
-        </li>
-      </ul>
-
-      <h3 class="label">{{ t('dr.damage') }}</h3>
-      <div class="zones">
-        <div v-for="z in zones" :key="z.label">
-          <span class="muted">{{ z.label }}</span>
-          <b class="num">{{ z.dmg }}</b>
-          <small class="muted">{{ z.mul }}</small>
+        <h3 class="label">{{ t('dr.mag') }}</h3>
+        <div class="mags">
+          <div v-for="m in mags" :key="m.label">
+            <span class="muted">{{ m.label }}</span>
+            <b class="num">{{ m.v }}</b>
+          </div>
         </div>
-      </div>
 
-      <h3 class="label">{{ t('dr.mag') }}</h3>
-      <div class="mags">
-        <div v-for="m in mags" :key="m.label">
-          <span class="muted">{{ m.label }}</span>
-          <b class="num">{{ m.v }}</b>
-        </div>
-      </div>
-
-      <h3 class="label">{{ t('dr.tol') }}</h3>
-      <div class="kv">
-        <template v-for="r in kv(['tolerance', 'magDmg'])" :key="r.k"><span>{{ r.label }}</span><b class="num">{{ r.v }}</b></template>
-      </div>
-
-      <h3 class="label">{{ t('dr.handling') }}</h3>
-      <ul class="meters">
-        <li v-for="m in meters" :key="m.key">
-          <span>{{ m.label }}</span>
-          <span class="track"><span :style="{ width: `${m.v ?? 0}%` }"></span></span>
-          <b class="num">{{ m.text }}</b>
-        </li>
-      </ul>
-      <div class="kv">
-        <template v-for="r in kv(['reloadEmpty', 'reloadTac', 'run', 'hip', 'ads'])" :key="r.k"><span>{{ r.label }}</span><b class="num">{{ r.v }}</b></template>
-      </div>
-
-      <template v-if="w.time && Object.values(w.time).some(v => v != null)">
-        <h3 class="label">{{ t('dr.timing') }}</h3>
+        <h3 class="label">{{ t('dr.tol') }}</h3>
         <div class="kv">
-          <template v-for="r in kv(['draw', 'holster', 'sprint', 'adsTime'])" :key="r.k"><span>{{ r.label }}</span><b class="num">{{ r.v }}</b></template>
+          <template v-for="r in kv(['tolerance', 'magDmg'])" :key="r.k"><span>{{ r.label }}</span><b class="num">{{ r.v }}</b></template>
         </div>
-      </template>
 
-      <template v-if="w.note && !change">
-        <h3 class="label">{{ t('dr.note') }}</h3>
-        <p class="note">{{ tr(w.note) }}</p>
-      </template>
+        <h3 class="label">{{ t('dr.handling') }}</h3>
+        <ul class="meters">
+          <li v-for="m in meters" :key="m.key">
+            <span>{{ m.label }}</span>
+            <span class="track"><span :style="{ width: `${m.v ?? 0}%` }"></span></span>
+            <b class="num">{{ m.text }}</b>
+          </li>
+        </ul>
+        <div class="kv">
+          <template v-for="r in kv(['reloadEmpty', 'reloadTac', 'run', 'hip', 'ads'])" :key="r.k"><span>{{ r.label }}</span><b class="num">{{ r.v }}</b></template>
+        </div>
 
-      <details v-if="w.history && !isEn()" class="history">
-        <summary class="label">{{ t('dr.history') }}</summary>
-        <p class="note">{{ w.history }}</p>
-      </details>
-    </div>
+        <template v-if="w.time && Object.values(w.time).some(v => v != null)">
+          <h3 class="label">{{ t('dr.timing') }}</h3>
+          <div class="kv">
+            <template v-for="r in kv(['draw', 'holster', 'sprint', 'adsTime'])" :key="r.k"><span>{{ r.label }}</span><b class="num">{{ r.v }}</b></template>
+          </div>
+        </template>
 
-    <footer>
-      <button class="btn" :class="{ primary: !inCompare }" :disabled="full" @click="toggleCompare(w.id)">
-        {{ inCompare ? t('dr.remove') : t('dr.add') }}
-      </button>
-    </footer>
-  </aside>
+        <template v-if="w.note && !change">
+          <h3 class="label">{{ t('dr.note') }}</h3>
+          <p class="note">{{ tr(w.note) }}</p>
+        </template>
+
+        <details v-if="w.history && !isEn()" class="history">
+          <summary class="label">{{ t('dr.history') }}</summary>
+          <p class="note">{{ w.history }}</p>
+        </details>
+      </div>
+
+      <footer>
+        <button class="btn" :class="{ primary: !inCompare }" :disabled="full" @click="toggleCompare(w.id)">
+          {{ inCompare ? t('dr.remove') : t('dr.add') }}
+        </button>
+      </footer>
+    </aside>
+  </div>
 </template>
 
 <style scoped>
+.drawer-frame {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+}
+
+.drawer-frame.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 61;
+  align-items: end;
+  background: rgba(7, 16, 30, .42);
+  overscroll-behavior: contain;
+}
+
+:global(body:has(.drawer-frame.overlay)) { overflow: hidden; }
+
+.detail-enter-active, .detail-leave-active {
+  transition: opacity 180ms ease;
+}
+
+.detail-leave-active:not(.overlay) {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 340px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.detail-enter-from, .detail-leave-to { opacity: 0; }
+
+.detail-enter-active .drawer, .detail-leave-active .drawer {
+  transition: transform 180ms var(--ease);
+}
+
+.detail-enter-from .drawer, .detail-leave-to .drawer { transform: translateX(14px); }
+.detail-enter-from .sheet, .detail-leave-to .sheet { transform: translateY(28px); }
+
 .drawer {
   display: flex;
   flex-direction: column;
@@ -236,6 +309,7 @@ header p {
   min-height: 0;
   padding: 4px 16px 14px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 h3.label {
@@ -244,13 +318,14 @@ h3.label {
 
 .big {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-top: 12px;
 }
 
 .big > div {
-  padding: 9px 10px;
+  padding: 9px 7px;
+  overflow-wrap: anywhere;
   border-radius: 10px;
   background: var(--panel-2);
 }
@@ -266,6 +341,12 @@ h3.label {
   font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.02em;
+}
+
+.big strong.range {
+  font-size: 12px;
+  line-height: 1.55;
+  letter-spacing: -.04em;
 }
 
 small {
@@ -286,7 +367,7 @@ small {
 
 .armor li {
   display: grid;
-  grid-template-columns: 8px 50px minmax(0, 1fr) 52px 58px;
+  grid-template-columns: 8px 44px minmax(0, 1fr) 74px 60px;
   white-space: nowrap;
   align-items: center;
   gap: 8px;
@@ -299,6 +380,7 @@ small {
 }
 
 .a-val {
+  font-size: 12px;
   text-align: right;
 }
 
@@ -320,12 +402,13 @@ small {
   height: 100%;
   border-radius: 4px;
   background: var(--dot);
+  transition: width 230ms var(--ease);
 }
 
 .zones,
 .mags {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -337,7 +420,8 @@ small {
 .mags > div {
   display: grid;
   gap: 1px;
-  padding: 7px 9px;
+  padding: 7px;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: 9px;
 }
@@ -407,7 +491,8 @@ small {
 
 .chg-list li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 14px auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) 14px minmax(0, max-content);
+  overflow-wrap: anywhere;
   align-items: baseline;
   gap: 6px;
 }
@@ -465,20 +550,11 @@ footer .btn {
   width: 100%;
   height: 34px;
 }
-.scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background: rgba(0, 0, 0, 0.38);
-}
-
 .drawer.sheet {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 61;
+  width: min(100%, 560px);
+  justify-self: center;
   max-height: 86vh;
+  max-height: 86dvh;
   border-radius: 18px 18px 0 0;
   padding-bottom: env(safe-area-inset-bottom);
 }

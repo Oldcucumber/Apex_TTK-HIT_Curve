@@ -178,7 +178,7 @@ const api = useChart(host, build, [result, () => store.mobile], () => result.val
 .test {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space);
   height: 100%;
 }
 
@@ -193,8 +193,9 @@ header {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 0 12px 0 16px;
+  flex-wrap: wrap;
+  min-height: 50px;
+  padding: 8px 12px 8px 16px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -224,7 +225,7 @@ h4 {
   align-items: center;
   gap: 8px;
   margin: 12px 0 6px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   color: var(--text-2);
 }
@@ -232,7 +233,7 @@ h4 {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 4px 18px;
+  gap: 6px 18px;
 }
 
 label {
@@ -240,13 +241,14 @@ label {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
   min-height: 30px;
 }
 
 label span {
   overflow: hidden;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -254,7 +256,8 @@ label span {
 label .field {
   flex-shrink: 0;
   width: 66px;
-  height: 26px;
+  height: 30px;
+  background: var(--panel-2);
   text-align: right;
 }
 
@@ -275,7 +278,7 @@ label .field {
   max-width: 260px;
   overflow: hidden;
   color: var(--c-sniper);
-  font-size: 12px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -285,6 +288,7 @@ label .field {
 }
 
 .json {
+  animation: reveal 180ms var(--ease);
   display: flex;
   gap: 8px;
   height: 108px;
@@ -322,6 +326,7 @@ label .field {
 
   .scroll {
     max-height: 520px;
+    flex: auto;
   }
 
   .chart {
@@ -332,11 +337,11 @@ label .field {
 
 @media (max-width: 760px) {
   .scroll {
-    max-height: none;
+    max-height: 46svh;
   }
 
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .out header {
@@ -354,8 +359,11 @@ label .field {
   }
 
   .json textarea {
+    flex: none;
     height: 140px;
   }
+
+  .acts .btn { height: auto; min-height: 36px; }
 
   .acts {
     flex-direction: row;

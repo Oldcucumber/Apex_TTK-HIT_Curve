@@ -73,13 +73,28 @@ class SeasonSheetTests(unittest.TestCase):
         self.assertEqual([w['id'] for w in WEAPONS], list(range(1, len(WEAPONS) + 1)))  # ROW()-5
 
     def test_season_changes(self):
-        self.assertEqual(BY_KEY['wingman-single']['change']['type'], 'nerf')
-        self.assertEqual(BY_KEY['wingman-single']['change']['prev']['dmg.chest'], 50)
-        self.assertEqual(BY_KEY['peacekeeper-purple-bolt']['change']['type'], 'buff')
-        self.assertEqual(BY_KEY['dual-wingman-2-round-burst']['change'], {'type': 'new'})
+        data = json.loads((ROOT / 'src/data/weapons.json').read_text(encoding='utf-8'))
+        self.assertEqual(data['meta'], {'season': 31, 'split': 1, 'updated': '2026-12-10'})
+        self.assertEqual(len(BY_KEY), 58)
+        self.assertEqual(sum('change' in w for w in WEAPONS), 4)
+        car = BY_KEY['c-a-r-smg']
+        self.assertEqual(car['change']['type'], 'nerf')
+        self.assertEqual(car['change']['prev']['bullets.purple'], 15)
+        self.assertEqual(car['bullets'], dict(white=12, blue=14, purple=16, red=18))
+        self.assertEqual((car['dmg']['leg'], car['dmg']['head']), (10, 16))
+        self.assertEqual((car['ttk']['purple'], car['tolerance'], car['ttm']), (0.9677, 0.4667, 0.9032))
+        for w in WEAPONS:
+            if w['key'].startswith('nemesis-'):
+                self.assertEqual(w['change']['prev']['mag.purple'], 32)
+                self.assertEqual(w['mag']['purple'], 28)
+                self.assertIn('暂估', w['raw']['ttm'])
+                self.assertEqual(w['tolerance'], 0.5714)
         self.assertNotIn('change', BY_KEY['r-99-smg'])
 
     def test_sheet_values_kept_as_published(self):
+        p2020 = BY_KEY['dual-p2020-hammerpoint']
+        self.assertEqual(p2020['dmg']['chest'], 24)
+        self.assertEqual(p2020['raw']['dps'], '184~208')
         self.assertEqual(BY_KEY['re-45-auto']['ttk']['purple'], 0.96)  # 3-round burst, measured
         g7 = BY_KEY['g7-scout-single-fire-damaged-sniper-stock']
         self.assertEqual(g7['mag']['white'], 12)  # blank in S31, carried over from S30

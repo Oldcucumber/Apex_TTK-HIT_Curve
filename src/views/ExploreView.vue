@@ -9,7 +9,7 @@ import ClassFilter from '../components/ClassFilter.vue'
 import Seg from '../components/Seg.vue'
 import WeaponDrawer from '../components/WeaponDrawer.vue'
 
-const ROW_H = 18
+const ROW_H = 24
 
 const mode = ref('scatter')
 const classes = ref([])
@@ -148,7 +148,10 @@ const buildScatter = tk => {
       symbol: 'none',
       animation: false,
       tooltip: { show: false },
-      lineStyle: { color: tk.cls[list[0].w.cls], width: 1, opacity: 0.35 },
+      lineStyle: {
+        color: tk.cls[list[0].w.cls], type: 'dashed', width: 1,
+        opacity: list.some(p => p.w.id === store.selected) ? .9 : .23
+      },
       data: [...list].sort((a, b) => a.x - b.x || a.y - b.y).map(p => [p.x, p.y])
     }))
 
@@ -302,46 +305,46 @@ const empty = computed(() => (mode.value === 'scatter' ? !points.value.length : 
 <template>
   <section class="view">
     <div class="toolbar">
-      <Seg v-model="mode" :options="modeOptions" />
       <ClassFilter v-model="classes" />
-      <div class="grow"></div>
+      <Seg v-model="mode" :options="modeOptions" />
       <div class="pickers">
-
-      <template v-if="mode === 'scatter'">
-        <label class="sel"><span class="label">{{ t('ex.x') }}</span>
-          <select v-model="xKey" class="field">
+        <template v-if="mode === 'scatter'">
+          <label class="sel"><span class="label">{{ t('ex.x') }}</span>
+            <select v-model="xKey" class="field">
+              <optgroup v-for="g in optionsByGroup" :key="g.label" :label="g.label">
+                <option v-for="o in g.items" :key="o.key" :value="o.key">{{ o.label }}</option>
+              </optgroup>
+            </select>
+          </label>
+          <label class="sel"><span class="label">{{ t('ex.y') }}</span>
+            <select v-model="yKey" class="field">
+              <optgroup v-for="g in optionsByGroup" :key="g.label" :label="g.label">
+                <option v-for="o in g.items" :key="o.key" :value="o.key">{{ o.label }}</option>
+              </optgroup>
+            </select>
+          </label>
+          <button class="chip" :aria-pressed="log" @click="log = !log">{{ t('ex.log') }}</button>
+        </template>
+        <label v-else class="sel"><span class="label">{{ t('ex.metric') }}</span>
+          <select v-model="metricKey" class="field">
             <optgroup v-for="g in optionsByGroup" :key="g.label" :label="g.label">
               <option v-for="o in g.items" :key="o.key" :value="o.key">{{ o.label }}</option>
             </optgroup>
           </select>
         </label>
-        <label class="sel"><span class="label">{{ t('ex.y') }}</span>
-          <select v-model="yKey" class="field">
-            <optgroup v-for="g in optionsByGroup" :key="g.label" :label="g.label">
-              <option v-for="o in g.items" :key="o.key" :value="o.key">{{ o.label }}</option>
-            </optgroup>
-          </select>
-        </label>
-        <button class="chip" :aria-pressed="log" @click="log = !log">{{ t('ex.log') }}</button>
-      </template>
-      <label v-else class="sel"><span class="label">{{ t('ex.metric') }}</span>
-        <select v-model="metricKey" class="field">
-          <optgroup v-for="g in optionsByGroup" :key="g.label" :label="g.label">
-            <option v-for="o in g.items" :key="o.key" :value="o.key">{{ o.label }}</option>
-          </optgroup>
-        </select>
-      </label>
-      <span class="muted num info">{{ info }}</span>
+        <span class="muted num info">{{ info }}</span>
       </div>
     </div>
 
-    <div class="body" :class="{ withDrawer: selected && !store.mobile }">
+    <div class="body" :class="{ withDrawer: selected && !store.sheet }">
       <div class="card stage">
         <div ref="host" class="chart-host"></div>
         <div v-if="empty" class="empty overlay">{{ t('ex.nodata') }}</div>
         <span v-if="!store.mobile" class="hint muted">{{ t('ex.hint') }}</span>
       </div>
-      <WeaponDrawer v-if="selected" :weapon="selected" :sheet="store.mobile" @close="store.selected = null" />
+      <Transition name="detail">
+        <WeaponDrawer v-if="selected" :weapon="selected" :sheet="store.sheet" @close="store.selected = null" />
+      </Transition>
     </div>
   </section>
 </template>
@@ -352,6 +355,7 @@ const empty = computed(() => (mode.value === 'scatter' ? !points.value.length : 
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
+  margin-left: auto;
 }
 
 .sel {
@@ -366,10 +370,11 @@ const empty = computed(() => (mode.value === 'scatter' ? !points.value.length : 
 }
 
 .body {
+  position: relative;
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space);
   min-height: 0;
 }
 
@@ -396,6 +401,10 @@ const empty = computed(() => (mode.value === 'scatter' ? !points.value.length : 
   pointer-events: none;
 }
 
+@media (min-width: 761px) and (max-width: 1480px) {
+  .toolbar .class-filter { flex-basis: 100%; }
+}
+
 @media (max-width: 900px), (max-height: 560px) {
   .stage {
     min-height: 480px;
@@ -403,13 +412,11 @@ const empty = computed(() => (mode.value === 'scatter' ? !points.value.length : 
 }
 
 @media (max-width: 760px) {
-  .toolbar .grow {
-    display: none;
-  }
+  .toolbar > .seg { width: 100%; }
 
   .pickers {
     display: grid;
-    grid-template-columns: 1fr 1fr auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
     width: 100%;
     gap: 8px;
   }

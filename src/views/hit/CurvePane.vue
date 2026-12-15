@@ -3,13 +3,13 @@ import { computed, reactive, ref, watch } from 'vue'
 import { curveGroups, curves, ttkAt } from '../../data/curves.js'
 import { classVar } from '../../data/meta.js'
 import { store } from '../../store.js'
-import { clsName, fullName, shortName, t } from '../../i18n/index.js'
+import { clsName, fullName, t } from '../../i18n/index.js'
 import Seg from '../../components/Seg.vue'
 import { useChart } from '../../charts/useChart.js'
 import { axis, distinctPalette, shade, slider, tokens, tooltip } from '../../charts/theme.js'
 
 const MAX_Y = 10
-// Up to this many curves each get their own hue, markers and an end label;
+// Up to this many curves each get their own hue, markers and a legend entry;
 // beyond it lines are coloured by class so the families stay readable.
 const FEW = 12
 
@@ -46,7 +46,7 @@ const rateLine = tk => ({
   symbol: 'none',
   animation: false,
   lineStyle: { color: tk.accent, width: 1.5, type: 'solid', opacity: 0.9 },
-  label: { formatter: `${rate.value}%`, color: tk.accent, fontSize: 11, fontWeight: 650, position: 'start', distance: 6 },
+  label: { formatter: `${rate.value}%`, color: tk.accent, fontSize: 11, fontWeight: 650, position: 'end', distance: 4 },
   data: [{ xAxis: rate.value }]
 })
 
@@ -54,7 +54,10 @@ const visible = computed(() => curves.filter(c => !hidden.has(c.id)))
 const few = computed(() => visible.value.length <= FEW)
 
 const label = c => fullName(c.weapon)
-const shortLabel = c => shortName(c.weapon, 18)
+// Give close or identical endpoints separate, keyboard-accessible labels.
+const endpoints = computed(() => few.value
+  ? [...visible.value].sort((a, b) => a.points[0][1] - b.points[0][1])
+  : [])
 
 /** Colour of every curve for the current theme and selection. */
 const colors = computed(() => {
@@ -77,16 +80,13 @@ const colors = computed(() => {
 
 const build = tk => {
   const list = visible.value
-  let minX = 100
   let maxY = 0
   for (const c of list) {
-    for (const [x, y] of c.points) {
-      minX = Math.min(minX, x)
+    for (const [, y] of c.points) {
       if (y <= MAX_Y) maxY = Math.max(maxY, y)
     }
   }
-  if (!list.length) { minX = 0; maxY = MAX_Y }
-  const xMin = Math.max(0, Math.floor(minX / 5) * 5)
+  if (!list.length) maxY = MAX_Y
   // round the top up to a tick-friendly value so the last label does not collide
   const step = maxY > 4 ? 1 : 0.5
   const yMax = Math.min(MAX_Y, Math.max(1, Math.ceil((maxY * 1.03) / step) * step))
@@ -96,8 +96,8 @@ const build = tk => {
   return {
     animation: false,
     grid: {
-      top: 14,
-      right: isFew && !mobile ? 130 : mobile ? 22 : 24,
+      top: 24,
+      right: 24,
       bottom: mobile ? 34 : 62,
       left: mobile ? 4 : 12,
       containLabel: true
@@ -117,7 +117,7 @@ const build = tk => {
         return head + body + (rest > 0 ? `<div style="opacity:.55;margin-top:3px">+${rest}</div>` : '')
       }
     },
-    xAxis: { ...axis(tk), type: 'value', min: xMin, max: 100, axisLabel: { ...axis(tk).axisLabel, formatter: '{value}%' }, name: t('hr.rate'), nameLocation: 'middle', nameGap: 26 },
+    xAxis: { ...axis(tk), type: 'value', min: 10, max: 100, axisLabel: { ...axis(tk).axisLabel, formatter: '{value}%' }, name: t('hr.rate'), nameLocation: 'middle', nameGap: 26 },
     yAxis: { ...axis(tk), type: 'value', min: 0, max: yMax, axisLabel: { ...axis(tk).axisLabel, formatter: v => `${v}s` } },
     dataZoom: [
       { type: 'inside', xAxisIndex: 0, filterMode: 'none' },
@@ -136,13 +136,8 @@ const build = tk => {
         symbolSize: isFew ? 5 : 4,
         lineStyle: { width: isFew ? 2.4 : 1.6, color },
         itemStyle: { color },
-        endLabel: isFew && !mobile
-          ? { show: true, formatter: () => shortLabel(c), color, fontSize: 12, fontWeight: 600, distance: 8 }
-          : { show: false },
-        labelLayout: { moveOverlap: 'shiftY' },
         emphasis: { focus: 'series', lineStyle: { width: 3.2 } },
         blur: { lineStyle: { opacity: 0.1 }, itemStyle: { opacity: 0.1 } },
-        // ascending hit rate so the end label sits at the 100% edge where curves are compared
         data: [...c.points].reverse()
       }
     })]
@@ -151,7 +146,9 @@ const build = tk => {
 
 const { chart, render } = useChart(host, build, [visible, () => store.mobile])
 // moving the slider only moves the marker (a full re-render would reset the zoom)
-watch(rate, () => chart.value?.setOption({ series: [{ id: '__rate', markLine: rateLine(tokens()) }] }))
+watch(rate, () => chart.value?.setOption({
+  series: [{ id: '__rate', markLine: rateLine(tokens()) }]
+}, { lazyUpdate: true }))
 
 // ---- legend actions ----
 const toggle = id => { hidden.has(id) ? hidden.delete(id) : hidden.add(id) }
@@ -186,20 +183,33 @@ const focus = (id, on) => {
       <div class="rate-bar">
         <label class="rate">
           <span class="label">{{ t('hr.myRate') }}</span>
-          <input v-model.number="rate" type="range" min="10" max="100" step="1" :style="{ '--p': `${((rate - 10) / 90) * 100}%` }">
+          <input v-model.number="rate" :aria-label="t('hr.myRate')" :aria-valuetext="rate + '%'" type="range" min="10" max="100" step="1" :style="{ '--p': `${((rate - 10) / 90) * 100}%` }">
           <b class="num">{{ rate }}%</b>
         </label>
         <button class="btn reset" @click="render">{{ t('hr.reset') }}</button>
       </div>
       <div class="plot">
         <div ref="host" class="chart-host"></div>
+        <div v-if="endpoints.length" class="endpoints">
+          <strong class="label">100% · TTK</strong>
+          <button
+            v-for="c in endpoints" :key="c.id"
+            :title="t('hr.solo') + ' · ' + label(c)" :aria-label="t('hr.solo') + ' · ' + label(c)"
+            @mouseenter="focus(c.id, true)" @mouseleave="focus(c.id, false)"
+            @focus="focus(c.id, true)" @blur="focus(c.id, false)"
+            @click="solo(c.id)"
+          >
+            <i class="sw" :style="{ background: colors.get(c.id) }"></i>
+            <span>{{ label(c) }}</span><b>{{ c.points[0][1].toFixed(2) }}s</b>
+          </button>
+        </div>
         <div v-if="!visible.length" class="empty cover">{{ t('hr.pickHint') }}</div>
       </div>
     </div>
 
     <aside class="card legend" :class="{ open: legendOpen }">
       <header>
-        <button class="legend-title" @click="legendOpen = !legendOpen">
+        <button class="legend-title" :disabled="!store.mobile" :aria-expanded="store.mobile ? legendOpen : undefined" @click="legendOpen = !legendOpen">
           <span class="label">{{ t('hr.legend') }}<i v-if="store.mobile" class="chev">{{ legendOpen ? '▴' : '▾' }}</i></span>
           <span class="muted num">{{ t('hr.visible', { n: visible.length, total: curves.length }) }}</span>
         </button>
@@ -213,7 +223,7 @@ const focus = (id, on) => {
       </div>
       <div v-if="tab === 'top'" class="scroll top">
         <p class="top-head muted">{{ t('hr.top') }} · <b class="num">{{ rate }}%</b></p>
-        <ol>
+        <TransitionGroup tag="ol" name="ranking">
           <li
             v-for="(r, i) in ranking"
             :key="r.c.id"
@@ -228,9 +238,10 @@ const focus = (id, on) => {
               <b class="num">{{ r.ttk.toFixed(2) }}s</b>
             </button>
           </li>
-        </ol>
+        </TransitionGroup>
+        <p v-if="!ranking.length" class="empty-rank">{{ t('hr.noTtk') }}</p>
         <div class="top-acts">
-          <button class="btn" @click="showTop">{{ t('hr.showTop') }}</button>
+          <button class="btn" :disabled="!ranking.length" @click="showTop">{{ t('hr.showTop') }}</button>
           <button class="btn" @click="showSuggested">{{ t('hr.default') }}</button>
         </div>
       </div>
@@ -238,6 +249,7 @@ const focus = (id, on) => {
         <input v-model="query" class="field" type="search" :placeholder="t('hr.search')">
       </div>
       <div v-if="tab === 'all'" class="scroll">
+        <p v-if="!filteredGroups.length" class="empty-rank">{{ t('ov.empty') }}</p>
         <section v-for="g in filteredGroups" :key="g.cls" :style="{ '--dot': classVar(g.cls) }">
           <button class="gh" :aria-pressed="groupVisible(g)" @click="toggleGroup(g)">
             <i class="dot"></i>{{ clsName(g.cls) }}<small>{{ g.items.filter(c => !hidden.has(c.id)).length }}/{{ g.items.length }}</small>
@@ -268,8 +280,8 @@ const focus = (id, on) => {
 <style scoped>
 .curve {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 272px;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) clamp(296px, 23vw, 380px);
+  gap: var(--space);
   height: 100%;
 }
 
@@ -284,7 +296,8 @@ const focus = (id, on) => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 2px 4px 6px;
+  padding: 2px 4px 12px;
+  border-bottom: 1px solid var(--line);
 }
 
 .rate {
@@ -303,7 +316,7 @@ const focus = (id, on) => {
   flex-shrink: 0;
   min-width: 44px;
   color: var(--accent);
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 650;
 }
 
@@ -311,7 +324,7 @@ const focus = (id, on) => {
   flex: 1;
   min-width: 0;
   max-width: 420px;
-  height: 18px;
+  height: 28px;
   margin: 0;
   background: none;
   appearance: none;
@@ -341,6 +354,7 @@ const focus = (id, on) => {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 2px 6px rgba(0, 0, 0, 0.18);
   appearance: none;
   -webkit-appearance: none;
+  transition: transform 140ms var(--ease);
 }
 
 .rate input::-moz-range-thumb {
@@ -350,7 +364,11 @@ const focus = (id, on) => {
   border-radius: 50%;
   background: var(--raised);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 2px 6px rgba(0, 0, 0, 0.18);
+  transition: transform 140ms var(--ease);
 }
+
+.rate input:active::-webkit-slider-thumb { transform: scale(1.18); }
+.rate input:active::-moz-range-thumb { transform: scale(1.18); }
 
 .reset {
   flex-shrink: 0;
@@ -359,8 +377,62 @@ const focus = (id, on) => {
 
 .plot {
   position: relative;
+  display: flex;
   flex: 1;
   min-height: 0;
+}
+
+.plot .chart-host {
+  flex: 1;
+  min-width: 0;
+}
+
+.endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-self: center;
+  width: clamp(168px, 15vw, 230px);
+  max-height: 100%;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+  overflow: auto;
+}
+
+.endpoints strong { padding: 6px; }
+
+.endpoints button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: left;
+}
+
+.endpoints button:hover { background: var(--hover); }
+.endpoints span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.endpoints b { margin-left: auto; color: var(--text); }
+.endpoints .sw { width: 10px; }
+
+@media (max-width: 1100px) {
+  .plot { flex-direction: column; }
+  .plot .chart-host { min-height: 0; }
+  .endpoints {
+    width: 100%;
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    white-space: nowrap;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 4px 0 0;
+  }
+  .endpoints button { flex-shrink: 0; }
 }
 
 .cover {
@@ -375,12 +447,7 @@ const focus = (id, on) => {
 }
 
 .tabs .seg {
-  display: flex;
-}
-
-.tabs .seg :deep(button) {
-  flex: 1;
-  justify-content: center;
+  display: grid;
 }
 
 .top-head {
@@ -392,6 +459,17 @@ const focus = (id, on) => {
   color: var(--accent);
 }
 
+.empty-rank {
+  color: var(--text-3);
+  padding: 16px 8px;
+  text-align: center;
+}
+
+.ranking-move { transition: transform 160ms var(--ease); }
+.ranking-enter-active { transition: opacity 160ms ease; }
+.ranking-enter-from { opacity: 0; }
+.ranking-leave-active { display: none; }
+
 ol {
   margin: 0;
   padding: 0;
@@ -399,7 +477,9 @@ ol {
 }
 
 .item.rank {
-  padding: 6px 8px;
+  padding: 8px;
+  font-size: 13px;
+  transition: opacity 140ms ease;
 }
 
 .rank em {
@@ -425,7 +505,7 @@ li.off .rank .sw {
 
 /* in the ranking a hidden curve is still a result: dim it, do not strike it out */
 li.off .item.rank {
-  opacity: 0.62;
+  opacity: .78;
 }
 
 li.off .item.rank span {
@@ -454,7 +534,7 @@ li.off .item.rank span {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 42px;
+  min-height: 54px;
   padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--line);
 }
@@ -642,7 +722,7 @@ li:hover .solo,
 
 @media (max-width: 760px) {
   .stage {
-    height: 62vh;
+    height: clamp(320px, 52svh, 520px);
     padding: 10px 6px 4px;
   }
 
@@ -663,6 +743,8 @@ li:hover .solo,
   .legend.open {
     max-height: none;
   }
+
+  .legend.open .scroll { flex: auto; }
 
   /* touch: the solo button is always visible */
   .solo {

@@ -17,14 +17,17 @@ fields that changed; their previous values are read from the previous-season she
 Verified source corrections live in data_corrections.json and require matching inputs.
 """
 import json
+import math
+from decimal import Decimal, ROUND_HALF_UP
 import re
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-SHEET = '31赛季初'
-PREV_SHEET = '30赛季末'
+SHEET = '31赛季-上半末'
+PREV_SHEET = '31赛季-上半初'
+BASE_SHEET = '30赛季-下半末'
 NS = {
     'm': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
     'r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
@@ -54,18 +57,7 @@ FILL_FIX = 'FFFFFF00'  # value re-measured / recalculated this season
 VERDICT = {FILL_BUFF: 'buff', FILL_NERF: 'nerf', FILL_NEW: 'new'}
 
 # Current-sheet name -> previous-sheet name, for entries renamed between seasons
-RENAMED = {
-    '双持莫桑比克[进空投]': '双持莫桑比克[紫枪栓]',
-    'EVA-8[干扰器][紫枪栓]': 'EVA-8[双发][紫枪栓]',
-    'C.A.R冲锋枪': 'C.A.R冲锋枪[出空投]',
-    'L-STAR[出空投]': 'L-star[空投]',
-    '小帮手[单持]': '小帮手',
-    '赫姆洛克[三连发]': '赫姆洛克',
-    'G7侦查枪[单发]': 'G7侦查枪[出空投][单发]',
-    '3030连发枪[空投]': '3030连发枪[进空投]',
-    '3030连发枪[空投][首发满蓄力]': '3030连发枪[进空投][首发满蓄力]',
-    '3030连发枪[空投][腰射粉碎帽]': '3030连发枪[进空投][腰射粉碎帽]',
-}
+RENAMED = {}
 
 # Blank cells in the current sheet that keep the previous season's value: (name, column)
 CARRY_OVER = [
@@ -121,6 +113,20 @@ class Sheet:
         m = re.fullmatch(r'ROW\(([A-Z]+)(\d+)\)-(\d+)', expr)
         if m:
             return float(int(m.group(2)) - int(m.group(3)))
+
+        # The hotfix sheet introduces these Excel expressions. Only accept the
+        # known forms, and let dependent cells reuse their numeric results.
+        m = re.fullmatch(r'ROUNDUP\((\d+)/([A-Z]+\d+),0\)', expr)
+        if m:
+            return float(math.ceil(int(m[1]) / self.value(m[2])))
+        m = re.fullmatch(r'ROUND\(([A-Z]+\d+)\*VALUE\(SUBSTITUTE\(([A-Z]+\d+),"x",""\)\),0\)', expr)
+        if m:
+            amount = Decimal(str(self.value(m[1]))) * Decimal(self.value(m[2]).removesuffix('x'))
+            return float(amount.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+        m = re.fullmatch(r'IFERROR\(\(([A-Z]+\d+)-([A-Z]+\d+)\)/\1,"n.a."\)', expr)
+        if m:
+            total, used = self.value(m[1]), self.value(m[2])
+            return (total - used) / total if total and used is not None else None
 
         def sub(mm):
             x = self.value(mm.group(0))
@@ -300,7 +306,7 @@ def season_meta(banner, prev_banner):
     if date and not year:  # "11月4日": take the year from the previous sheet's banner
         prev = re.search(r'(\d{4})年(\d{1,2})月', prev_banner)
         year = int(prev.group(1)) + (int(date.group(2)) < int(prev.group(2))) if prev else None
-    split = 2 if re.search(r'下半|赛季末', banner) else 1
+    split = 2 if '下半' in banner or ('赛季末' in banner and '上半' not in banner) else 1
     return {
         'season': int(season.group(1)) if season else None,
         'split': split,
@@ -325,6 +331,8 @@ def main():
     rows, prev_rows = cur.rows(), prev.rows()
     prev_by_name = {str(r[4]).strip(): r for n, r in prev_rows.items() if n > 5 and r.get(4)}
 
+    base_by_name = {str(r[4]).strip(): r for n, r in book(BASE_SHEET).rows().items() if n > 5 and r.get(4)}
+
     meta = season_meta(str(rows.get(2, {}).get(1, '')) + str(rows.get(1, {}).get(1, '')),
                        str(prev_rows.get(2, {}).get(1, '')))
 
@@ -334,10 +342,13 @@ def main():
         if r < 6 or not isinstance(row.get(1), float) or not row.get(4):
             continue
         sheet_name = str(row[4]).strip()
+        for col in COLUMNS:
+            if col in row and row[col] is None:
+                raise ValueError(f'{SHEET} row {r}: unresolved {path_of(col)}')
         old = prev_by_name.get(RENAMED.get(sheet_name, sheet_name))
         for name, col in CARRY_OVER:
             if name == sheet_name and row.get(col) in (None, '') and old:
-                row[col] = old.get(col)
+                row[col] = old.get(col, base_by_name.get(name, {}).get(col))
         base, state = split_name(sheet_name)
         w = {
             'id': int(row[1]),
@@ -373,7 +384,8 @@ def main():
                     change['prev'] = prev_vals
             w['change'] = change
 
-        note = row.get(NOTE_COL)
+        # Hotfix notes are sparse. Retain the original season notes as history.
+        note = row.get(NOTE_COL) or (old or {}).get(NOTE_COL)
         if note:
             note = str(note).strip()
             if sheet_name in notes:  # curated summary (null = no summary)

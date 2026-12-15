@@ -24,6 +24,8 @@ const hashTab = () => {
 
 const storedLang = read('apex-lang', '')
 const browserLang = typeof navigator !== 'undefined' && !/^zh/i.test(navigator.language || 'zh') ? 'en' : 'zh'
+const sheetQuery = matchMedia('(max-width: 900px), (max-height: 560px)')
+const motionQuery = matchMedia('(prefers-reduced-motion: reduce)')
 const mobileQuery = typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)') : null
 
 export const store = reactive({
@@ -34,9 +36,13 @@ export const store = reactive({
   tab: hashTab(),
   compare: [],
   selected: null,
+  sheet: sheetQuery.matches,
+  reducedMotion: motionQuery.matches,
   mobile: mobileQuery?.matches ?? false
 })
 
+sheetQuery.addEventListener('change', e => { store.sheet = e.matches })
+motionQuery.addEventListener('change', e => { store.reducedMotion = e.matches })
 mobileQuery?.addEventListener('change', e => { store.mobile = e.matches })
 
 export const MAX_COMPARE = 4
@@ -55,5 +61,8 @@ const applyTheme = () => {
 applyTheme()
 watch(() => store.theme, () => { applyTheme(); write('apex-theme', store.theme) })
 watch(() => store.lang, () => { applyTheme(); write('apex-lang', store.lang) })
-watch(() => store.tab, tab => { if (location.hash !== `#${tab}`) location.hash = tab })
+watch(() => store.tab, tab => {
+  if (location.hash !== `#${tab}`) location.hash = tab
+  if (store.sheet) window.scrollTo(0, 0)
+})
 window.addEventListener('hashchange', () => { store.tab = hashTab() })

@@ -28,7 +28,16 @@ export function useChart(el, build, sources = [], onSize) {
       return
     }
     dirty = false
-    chart.value.setOption(build(tokens()), { notMerge: true, lazyUpdate: true })
+    const option = build(tokens())
+    if (store.reducedMotion) {
+      option.animation = false
+      option.stateAnimation = { duration: 0 }
+      if (option.tooltip) option.tooltip.transitionDuration = 0
+    } else {
+      option.animationEasing = 'cubicOut'
+      option.animationDurationUpdate = 180
+    }
+    chart.value.setOption(option, { notMerge: true, lazyUpdate: true })
   }
 
   onMounted(() => {
@@ -48,7 +57,7 @@ export function useChart(el, build, sources = [], onSize) {
   })
   onDeactivated(() => { active = false })
 
-  watch([() => store.theme, () => store.lang, ...sources], render)
+  watch([() => store.theme, () => store.lang, () => store.reducedMotion, ...sources], render, { flush: 'post' })
 
   onBeforeUnmount(() => {
     stop()

@@ -14,7 +14,7 @@ const options = computed(() => [
 
 <template>
   <section class="view">
-    <div class="toolbar">
+    <div class="toolbar mode-bar">
       <Seg v-model="mode" :options="options" />
       <details class="help">
         <summary :aria-label="t('hr.help')" :title="t('hr.help')">?</summary>
@@ -35,15 +35,20 @@ const options = computed(() => [
   min-height: 0;
 }
 
-.help {
+.mode-bar {
   position: relative;
+  z-index: 4;
+}
+
+.help {
+  margin-left: auto;
 }
 
 .help summary {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   background: var(--track);
   color: var(--text-3);
@@ -65,10 +70,11 @@ const options = computed(() => [
 .help p {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
   z-index: 40;
   width: min(420px, calc(100vw - 32px));
   margin: 0;
+  animation: reveal 150ms var(--ease);
   padding: 12px 14px;
   color: var(--text-2);
   font-size: 12.5px;

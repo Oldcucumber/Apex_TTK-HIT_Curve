@@ -61,6 +61,7 @@ export const formatValue = (v, m, { unit = false } = {}) => {
 /** Text for display: the sheet's original text for ranges/notes, otherwise a formatted number. */
 export const display = (w, m, armor = 'purple', opts) => {
   const raw = rawText(w, resolve(m, armor))
+  if (raw?.endsWith('（暂估）')) return `≈${formatValue(value(w, m, armor), m, opts)}`
   if (raw) return localizeRaw(raw.replace(/\s*\d+m~\d+m$/, ''))
   return formatValue(value(w, m, armor), m, opts)
 }
@@ -68,6 +69,7 @@ export const display = (w, m, armor = 'purple', opts) => {
 /** Format any sheet cell by path (used for cells that are not metrics, e.g. damage zones). */
 export const cell = (w, path, fmt = v => String(v)) => {
   const raw = rawText(w, path)
+  if (raw?.endsWith('（暂估）')) return `≈${formatValue(value(w, m, armor), m, opts)}`
   if (raw) return localizeRaw(raw.replace(/\s*\d+m~\d+m$/, ''))
   const v = pick(w, path)
   return v == null ? '—' : fmt(v)

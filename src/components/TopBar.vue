@@ -1,6 +1,7 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
 import { store } from '../store.js'
+import { meta } from '../data/metrics.js'
 import { ARMORS } from '../data/meta.js'
 import { armorName, t } from '../i18n/index.js'
 import ApexLogo from './ApexLogo.vue'
@@ -17,25 +18,44 @@ const armorOptions = computed(() =>
     color: `var(${a.color})`
   }))
 )
+const toggleTheme = () => {
+  const update = () => {
+    store.theme = store.theme === 'dark' ? 'light' : 'dark'
+    return nextTick()
+  }
+  if (store.reducedMotion || !document.startViewTransition) return update()
+  document.startViewTransition(update)
+}
+
 const showArmor = computed(() => store.tab !== 'hitrate')
 </script>
 
 <template>
   <header class="topbar">
-    <a class="brand" href="#overview" @click.prevent="store.tab = 'overview'">
+    <a class="brand" aria-label="Apex Weapons Lab" href="#overview" @click.prevent="store.tab = 'overview'">
       <ApexLogo />
       <strong>Apex Weapons Lab</strong>
+      <span class="season">S{{ meta.season }}</span>
     </a>
 
-    <nav v-if="!store.mobile" class="tabs" role="tablist">
+    <nav :class="store.mobile ? 'tabbar' : 'tabs'" :style="{ '--tab': TABS.indexOf(store.tab) }">
       <button
         v-for="tab in TABS"
         :key="tab"
-        role="tab"
-        :aria-selected="store.tab === tab"
+        :aria-current="store.tab === tab ? 'page' : null"
         @click="store.tab = tab"
       >
-        {{ t(`nav.${tab}`) }}
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path v-if="tab === 'overview'" d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
+          <path v-else-if="tab === 'explore'" d="M3 3v18h18M7 14l4-5 4 3 6-8m-5 0h5v5" />
+          <path v-else-if="tab === 'compare'" d="M4 6h6v14H4zM14 3h6v17h-6z" />
+          <template v-else>
+            <circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2"/>
+          </template>
+        </svg>
+        <span>{{ t(`nav.${tab}`) }}</span>
+        <span v-if="tab === 'compare' && store.compare.length" class="compare-count">{{ store.compare.length }}</span>
       </button>
     </nav>
 
@@ -54,7 +74,7 @@ const showArmor = computed(() => store.tab !== 'hitrate')
       class="icon-btn"
       :title="t('theme.toggle')"
       :aria-label="t('theme.toggle')"
-      @click="store.theme = store.theme === 'dark' ? 'light' : 'dark'"
+      @click="toggleTheme"
     >
       <svg v-if="store.theme === 'dark'" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" /></svg>
       <svg v-else viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" /></svg>
@@ -64,34 +84,17 @@ const showArmor = computed(() => store.tab !== 'hitrate')
       <svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" /></svg>
     </a>
   </header>
-
-  <!-- Mobile: tabs move to a bottom bar within thumb reach -->
-  <nav v-if="store.mobile" class="tabbar" role="tablist">
-    <button
-      v-for="tab in TABS"
-      :key="tab"
-      role="tab"
-      :aria-selected="store.tab === tab"
-      @click="store.tab = tab"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path v-if="tab === 'overview'" d="M4 6h16M4 12h16M4 18h10" />
-        <path v-else-if="tab === 'explore'" d="M5 19V5M5 19h14M9 14h.01M13 9h.01M16 13h.01M11 16h.01" />
-        <path v-else-if="tab === 'compare'" d="M12 3 20 8v8l-8 5-8-5V8zM12 8l4 2.5v3L12 16l-4-2.5v-3z" />
-        <path v-else d="M4 19h16M5 16c3-8 6-10 14-11" />
-      </svg>
-      <span>{{ t(`nav.${tab}`) }}</span>
-    </button>
-  </nav>
 </template>
 
 <style scoped>
 .topbar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 56px;
-  padding: 0 24px;
+  gap: 8px;
+  min-height: 60px;
+  padding: 0 var(--gutter);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
 }
 
 .grow {
@@ -107,46 +110,69 @@ const showArmor = computed(() => store.tab !== 'hitrate')
 }
 
 .brand strong {
-  font-size: 14.5px;
+  font-size: 16px;
   font-weight: 650;
-  letter-spacing: -0.01em;
+  letter-spacing: -.025em;
+}
+
+.season, .compare-count {
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--tint);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.compare-count {
+  position: absolute;
+  top: 6px;
+  right: 0;
+  padding: 0 4px;
 }
 
 .tabs {
-  display: flex;
-  gap: 2px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
 }
 
 .tabs button {
   position: relative;
-  height: 56px;
-  padding: 0 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  height: 60px;
+  padding: 0 clamp(10px, 1.2vw, 24px);
   border: 0;
   background: transparent;
-  color: var(--text-3);
-  font-size: 13.5px;
-  font-weight: 500;
-  transition: color 120ms ease;
+  white-space: nowrap;
+  font-weight: 550;
+  color: var(--text-2);
+  transition: color 160ms ease, background-color 160ms ease;
 }
 
 .tabs button:hover {
-  color: var(--text);
+  background: var(--hover);
 }
 
-.tabs button[aria-selected='true'] {
-  color: var(--text);
+.tabs button[aria-current] {
+  color: var(--accent);
   font-weight: 650;
 }
 
-.tabs button[aria-selected='true']::after {
+.tabs::after, .tabbar::before {
   content: '';
   position: absolute;
-  right: 12px;
-  bottom: 0;
-  left: 12px;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
+  bottom: -1px;
+  left: 0;
+  width: 25%;
+  height: 3px;
   background: var(--brand);
+  border-radius: 2px;
+  transform: translateX(calc(var(--tab) * 100%)) scaleX(.75);
+  transition: transform 240ms var(--ease);
 }
 
 .armor {
@@ -169,13 +195,19 @@ const showArmor = computed(() => store.tab !== 'hitrate')
   z-index: 40;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  padding: 4px 0 calc(4px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--panel) 92%, transparent);
   backdrop-filter: blur(12px);
 }
 
+.tabbar::before {
+  top: 0;
+  transform: translateX(calc(var(--tab) * 100%)) scaleX(.45);
+}
+
 .tabbar button {
+  position: relative;
   display: grid;
   justify-items: center;
   gap: 2px;
@@ -196,9 +228,27 @@ const showArmor = computed(() => store.tab !== 'hitrate')
   stroke-linejoin: round;
 }
 
-.tabbar button[aria-selected='true'] {
+.tabbar button[aria-current] {
   color: var(--brand);
   font-weight: 650;
+}
+
+@media (min-width: 761px) and (max-width: 1280px) {
+  .season, .armor .label { display: none; }
+  :lang(en) .tabs .icon { display: none; }
+  .tabs button { padding: 0 10px; }
+  .topbar { gap: 4px; }
+  .armor :deep(.seg button) { padding: 0 7px; }
+}
+
+@media (min-width: 761px) and (max-width: 1050px) {
+  .brand strong, .tabs .icon { display: none; }
+  .brand { margin-right: 0; }
+}
+
+@media (min-width: 761px) and (max-width: 860px) {
+  .armor :deep(.dot) { display: none; }
+  .tabs button { padding: 0 7px; font-size: 13px; }
 }
 
 @media (max-width: 760px) {
@@ -206,7 +256,7 @@ const showArmor = computed(() => store.tab !== 'hitrate')
     flex-wrap: wrap;
     gap: 8px;
     min-height: 0;
-    padding: 10px 12px 6px;
+    padding: 8px 12px 10px;
   }
 
   .brand strong {
@@ -232,5 +282,11 @@ const showArmor = computed(() => store.tab !== 'hitrate')
     justify-content: center;
     height: 30px;
   }
+}
+
+@media (max-width: 400px) {
+  .season { display: none; }
+  .topbar { gap: 4px; }
+  .brand { gap: 6px; margin-right: 0; }
 }
 </style>

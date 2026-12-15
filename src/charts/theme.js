@@ -26,7 +26,9 @@ export const tooltip = tk => ({
   backgroundColor: tk.panel,
   borderColor: tk.line,
   borderWidth: 1,
-  padding: [8, 10],
+  padding: [10, 12],
+  confine: true,
+  transitionDuration: 0.1,
   textStyle: { color: tk.text, fontSize: 12, fontFamily: FONT },
   extraCssText: 'border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);'
 })
@@ -43,12 +45,12 @@ export const axis = (tk, extra = {}) => ({
 export const slider = tk => ({
   borderColor: 'transparent',
   backgroundColor: tk.grid,
-  fillerColor: 'rgba(128,128,128,.14)',
+  fillerColor: tk.accent + '24',
   brushSelect: false,
   moveHandleSize: 3,
   dataBackground: { lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 } },
   selectedDataBackground: { lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 } },
-  handleStyle: { color: tk.soft, borderColor: tk.soft },
+  handleStyle: { color: tk.accent, borderColor: tk.accent },
   moveHandleStyle: { color: 'rgba(128,128,128,.35)' },
   textStyle: { color: tk.muted }
 })

@@ -4,7 +4,7 @@
     "field": "dps",
     "expected": {"dps": 178.5, "dmg.chest": 20, "rpm": 600},
     "value": 200,
-    "source": "31赛季初!E16,N16,S16",
+    "source": "31赛季-上半末!E16,N16,S16",
     "reason": "胸部伤害20 × 射速600 ÷ 60 = 200；原表DPS为178.5。"
   },
   {
@@ -12,7 +12,7 @@
     "field": "dps",
     "expected": {"dps": 178.5, "dmg.chest": 20, "rpm": 600},
     "value": 200,
-    "source": "31赛季初!E15,N15,S15",
+    "source": "31赛季-上半末!E15,N15,S15",
     "reason": "胸部伤害20 × 射速600 ÷ 60 = 200；原表DPS为178.5。"
   }
 ]
